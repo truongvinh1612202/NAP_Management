@@ -1,5 +1,6 @@
 import { useRef, useEffect } from "react";
 import { formatCurrencyVND } from "@/utils/helper";
+import { ROLE_SHORT_LABELS } from "@/utils/roles";
 
 interface DetailModalProps {
   data: Record<string, any> | null | undefined;
@@ -15,6 +16,8 @@ const FIELD_LABELS: Record<string, string> = {
   companyName: "Tên Công Ty",
   taxId: "Mã Số Thuế",
   serviceFee: "Phí Dịch Vụ",
+  otherTasks: "Công Việc Khác",
+  aliases: "Tên Khác",
   // Employee
   fullName: "Họ Tên",
   // CompanyEmployee
@@ -27,11 +30,7 @@ const FIELD_LABELS: Record<string, string> = {
   note: "Ghi Chú",
 };
 
-const ROLE_LABELS: Record<string, string> = {
-  LAP_SO: "Lập Sổ",
-  NHAP_SO_LIEU: "Nhập Số Liệu",
-  DICH_VU_KH: "Dịch Vụ Khách Hàng",
-};
+const ROLE_LABELS: Record<string, string> = ROLE_SHORT_LABELS;
 
 const currencyFields = ["serviceFee"];
 

@@ -20,8 +20,10 @@ model Employee {
 model Company {
   id          Int    @id @default(autoincrement())
   companyName String
-  taxId       String @unique
+  taxId       String?  @unique // MST — có thể trống (HKD chưa có MST); SQLite cho nhiều NULL
   serviceFee  Float?
+  otherTasks  String? // "Công việc khác" (cột KHÁC trong file tổng: KPS, Làm BCTC, Tạm ngưng...)
+  aliases     String? // "Tên khác trong các file" — dùng cho tìm kiếm
 
   employeeAssignments CompanyEmployee[]
   payments            Payment[]
@@ -31,6 +33,8 @@ enum EmployeeRole {
   LAP_SO
   NHAP_SO_LIEU
   DICH_VU_KH
+  XUAT_HOA_DON
+  BHXH
 }
 
 model CompanyEmployee {

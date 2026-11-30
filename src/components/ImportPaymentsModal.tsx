@@ -76,7 +76,11 @@ const ImportPaymentsModal = ({ onClose, onSuccess }: ImportPaymentsModalProps) =
   const bulkCreate = useMutation(trpc.bulkCreatePayments.mutationOptions());
 
   const companyByTaxId = useMemo(
-    () => new Map((companyList ?? []).map((c) => [c.taxId.trim(), c])),
+    () => new Map(
+      (companyList ?? [])
+        .filter((c) => c.taxId)
+        .map((c) => [c.taxId!.trim(), c]),
+    ),
     [companyList],
   );
 

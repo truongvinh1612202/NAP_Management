@@ -27,6 +27,10 @@ export default async function setup() {
   for (const f of [DB_PATH, `${DB_PATH}-wal`, `${DB_PATH}-shm`]) {
     if (fs.existsSync(f)) fs.rmSync(f)
   }
+  // DB theo năm do test "Tạo dữ liệu năm 2027" tạo cạnh DB test (test/nap-<năm>.db)
+  for (const f of fs.readdirSync(__dirname)) {
+    if (/^nap-\d{4}\.db(-wal|-shm|-journal)?$/.test(f)) fs.rmSync(path.join(__dirname, f))
+  }
 
   const env = { ...process.env, DATABASE_URL: DB_URL }
   // Tạo schema + seed dữ liệu mẫu (30 công ty, 15 nhân viên, payments 2026)

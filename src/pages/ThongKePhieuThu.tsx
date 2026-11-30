@@ -9,6 +9,7 @@ import MoneyInput from "@/components/MoneyInput";
 import { toast } from "@/components/Toast";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import BulkPaymentModal from "@/components/BulkPaymentModal";
+import { useYearScope } from "@/utils/yearScope";
 
 // Thông tin phiếu (từ PaymentBatch) cần để gom theo TỪNG PHIẾU (batch)
 interface BatchInfo {
@@ -427,7 +428,7 @@ const ThongKePhieuThu = () => {
       return next;
     });
 
-  const currentYear = new Date().getFullYear();
+  const { defaultYear: currentYear } = useYearScope();
 
   const [searchText, setSearchText] = useState<string>("");
   const [sortType, setSortType] = useState<
@@ -526,7 +527,7 @@ const ThongKePhieuThu = () => {
       if (
         q &&
         !company.companyName.toLowerCase().includes(q) &&
-        !company.taxId.toLowerCase().includes(q)
+        !(company.taxId ?? "").toLowerCase().includes(q)
       ) {
         continue;
       }
@@ -536,7 +537,7 @@ const ThongKePhieuThu = () => {
           paymentId: p.id,
           companyId: company.id,
           companyName: company.companyName,
-          taxId: company.taxId,
+          taxId: company.taxId ?? "",
           month: p.month,
           year: p.year,
           amount: p.amount ?? null,
@@ -601,7 +602,7 @@ const ThongKePhieuThu = () => {
       if (
         q &&
         !company.companyName.toLowerCase().includes(q) &&
-        !company.taxId.toLowerCase().includes(q)
+        !(company.taxId ?? "").toLowerCase().includes(q)
       ) {
         continue;
       }
@@ -612,7 +613,7 @@ const ThongKePhieuThu = () => {
           paymentId: p.id,
           companyId: company.id,
           companyName: company.companyName,
-          taxId: company.taxId,
+          taxId: company.taxId ?? "",
           month: p.month,
           year: p.year,
           amount: p.amount ?? null,

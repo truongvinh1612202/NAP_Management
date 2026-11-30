@@ -40,6 +40,11 @@ const api: IElectronAPI = {
     ipcRenderer.invoke("test-database-connection", config),
   selectDbFile: () => ipcRenderer.invoke("select-db-file"),
   restartApp: () => ipcRenderer.invoke("restart-app"),
+
+  // Database theo năm
+  listYearDatabases: () => ipcRenderer.invoke("list-year-databases"),
+  selectYearDatabase: (key) => ipcRenderer.invoke("select-year-database", key),
+  createYearDatabase: (year) => ipcRenderer.invoke("create-year-database", year),
 };
 contextBridge.exposeInMainWorld("appApi", api);
 

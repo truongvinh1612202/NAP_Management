@@ -53,3 +53,8 @@ yarn.lock
 test/.e2e.db
 test/.e2e.db-*
 test/.e2e-userdata/
+
+# Mọi file Excel dữ liệu (dữ liệu thật của khách, file mẫu nhập) — KHÔNG đưa lên GitHub
+/excel/
+# File khóa tạm khi Excel đang mở file
+~$*

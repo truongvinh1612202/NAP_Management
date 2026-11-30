@@ -13,6 +13,14 @@ import {
   applyDatabaseConfig,
   ensureMigrationsApplied,
 } from "../prisma";
+import {
+  getYearRegistry,
+  selectYearDatabase,
+  createYearDatabase,
+  migrateYearDatabases,
+  getCurrentScope,
+  updateCurrentScopeFilePath,
+} from "../yearScope";
 import "dotenv/config";
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -118,6 +126,7 @@ async function createWindow() {
 
 app.whenReady().then(async () => {
   await ensureMigrationsApplied();
+  await migrateYearDatabases();
   createWindow();
 });
 
@@ -158,6 +167,9 @@ ipcMain.handle("trpc", (event, req: IpcRequest) => {
 // Database configuration IPC handlers
 ipcMain.handle("load-database-config", async () => {
   try {
+    // Hiển thị file của DB năm ĐANG MỞ (không phải luôn là DB mặc định).
+    const scope = getCurrentScope();
+    if (scope) return { filePath: scope.filePath };
     return loadDatabaseConfig();
   } catch (error) {
     console.error("Failed to load database config:", error);
@@ -169,7 +181,8 @@ ipcMain.handle(
   "save-database-config",
   async (event, config: DatabaseConfig) => {
     try {
-      saveDatabaseConfig(config);
+      // Đổi đường dẫn cho DB năm đang mở (archive → cũng là filePath mặc định).
+      updateCurrentScopeFilePath(config.filePath);
       const dbUrl = `file:${config.filePath}`;
       await applyDatabaseConfig(dbUrl);
       return { success: true };
@@ -207,6 +220,15 @@ ipcMain.handle("select-db-file", async () => {
   });
   return result.canceled ? null : result.filePaths[0];
 });
+
+// Database theo năm (xem electron/yearScope.ts)
+ipcMain.handle("list-year-databases", async () => getYearRegistry());
+ipcMain.handle("select-year-database", async (_e, key: string) =>
+  selectYearDatabase(key),
+);
+ipcMain.handle("create-year-database", async (_e, year: number) =>
+  createYearDatabase(year),
+);
 
 ipcMain.handle("restart-app", async () => {
   app.relaunch();

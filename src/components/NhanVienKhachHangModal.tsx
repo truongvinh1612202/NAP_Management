@@ -11,6 +11,7 @@ import { confirmDialog } from "./ConfirmDialog";
 import { exportNhanVienChiTiet } from "../utils/excelUtils";
 import { toast } from "./Toast";
 import { Download } from "lucide-react";
+import { useYearScope } from "@/utils/yearScope";
 
 type EmployeeWithAssignments = Employee & {
   companyAssignments: (CompanyEmployee & { company: Company })[];
@@ -36,6 +37,8 @@ interface FeeRow {
   dvkh: boolean;
   lapSo: boolean;
   nsl: boolean;
+  xhd: boolean;
+  bhxh: boolean;
 }
 
 const money = (v: number) =>
@@ -71,7 +74,8 @@ const NhanVienKhachHangModal: React.FC<NhanVienKhachHangModalProps> = ({
   onDelete,
 }) => {
   const now = new Date();
-  const [filterYear, setFilterYear] = useState<number>(now.getFullYear());
+  const { defaultYear, yearOptions } = useYearScope();
+  const [filterYear, setFilterYear] = useState<number>(defaultYear);
   const [filterMonth, setFilterMonth] = useState<number | "all">(now.getMonth() + 1);
   const deleteEmployee = useMutation(trpc.deleteEmployee.mutationOptions());
 
@@ -126,7 +130,7 @@ const NhanVienKhachHangModal: React.FC<NhanVienKhachHangModalProps> = ({
       const daThu = periodPayments.reduce((s, p) => s + (p.amount ?? 0), 0);
       out.push({
         companyId: c.id,
-        taxId: c.taxId,
+        taxId: c.taxId ?? "",
         companyName: c.companyName,
         serviceFee: c.serviceFee,
         daThu,
@@ -136,6 +140,8 @@ const NhanVienKhachHangModal: React.FC<NhanVienKhachHangModalProps> = ({
         dvkh: roles.has("DICH_VU_KH"),
         lapSo: roles.has("LAP_SO"),
         nsl: roles.has("NHAP_SO_LIEU"),
+        xhd: roles.has("XUAT_HOA_DON"),
+        bhxh: roles.has("BHXH"),
       });
     }
     out.sort((a, b) => a.companyName.localeCompare(b.companyName, "vi"));
@@ -148,6 +154,8 @@ const NhanVienKhachHangModal: React.FC<NhanVienKhachHangModalProps> = ({
       dvkh: rows.filter((r) => r.dvkh).length,
       lapSo: rows.filter((r) => r.lapSo).length,
       nsl: rows.filter((r) => r.nsl).length,
+      xhd: rows.filter((r) => r.xhd).length,
+      bhxh: rows.filter((r) => r.bhxh).length,
       daThuCount: rows.filter((r) => r.daThuStatus).length,
       totalFee: rows.reduce((s, r) => s + (r.serviceFee ?? 0), 0),
       totalDaThu: rows.reduce((s, r) => s + r.daThu, 0),
@@ -178,6 +186,8 @@ const NhanVienKhachHangModal: React.FC<NhanVienKhachHangModalProps> = ({
         dvkh: false,
         lapSo: false,
         nsl: false,
+        xhd: false,
+        bhxh: false,
       },
     ];
   }, [rows, summary]);
@@ -219,7 +229,7 @@ const NhanVienKhachHangModal: React.FC<NhanVienKhachHangModalProps> = ({
     };
     // 3 cột công việc — chỉ tick ✓
     const tickCol = (
-      field: "dvkh" | "lapSo" | "nsl",
+      field: "dvkh" | "lapSo" | "nsl" | "xhd" | "bhxh",
       header: string,
       width: number,
     ): ColDef<FeeRow> => ({
@@ -236,6 +246,8 @@ const NhanVienKhachHangModal: React.FC<NhanVienKhachHangModalProps> = ({
     const dvkh = tickCol("dvkh", "DVKH", 90);
     const lapSo = tickCol("lapSo", "Lập Sổ", 90);
     const nsl = tickCol("nsl", "Nhập Số Liệu", 120);
+    const xhd = tickCol("xhd", "Xuất HĐ", 90);
+    const bhxh = tickCol("bhxh", "BHXH", 80);
 
     // ── CẢ NĂM: 12 cột T1…T12 + Tổng (giống bảng kê năm) ──
     if (yearMode) {
@@ -260,7 +272,7 @@ const NhanVienKhachHangModal: React.FC<NhanVienKhachHangModalProps> = ({
         filter: false,
         suppressHeaderMenuButton: true,
       };
-      return [name, mst, fee, dvkh, lapSo, nsl, ...monthCols, totalCol];
+      return [name, mst, fee, dvkh, lapSo, nsl, xhd, bhxh, ...monthCols, totalCol];
     }
 
     // ── THÁNG (giữ nguyên) ──
@@ -302,7 +314,7 @@ const NhanVienKhachHangModal: React.FC<NhanVienKhachHangModalProps> = ({
         );
       },
     };
-    return [name, mst, fee, daThuCol, status, dvkh, lapSo, nsl];
+    return [name, mst, fee, daThuCol, status, dvkh, lapSo, nsl, xhd, bhxh];
   }, [filterMonth]);
 
   const defaultColDef = useMemo(
@@ -320,7 +332,7 @@ const NhanVienKhachHangModal: React.FC<NhanVienKhachHangModalProps> = ({
 
   if (!isOpen) return null;
 
-  const years = Array.from({ length: 10 }, (_, i) => now.getFullYear() - i);
+  const years = yearOptions;
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
@@ -393,6 +405,14 @@ const NhanVienKhachHangModal: React.FC<NhanVienKhachHangModalProps> = ({
               <span className="flex items-baseline gap-1.5">
                 <span className="text-sm font-semibold text-gray-500">Nhập SL</span>
                 <span className="text-2xl font-black text-blue-700">{summary.nsl}</span>
+              </span>
+              <span className="flex items-baseline gap-1.5">
+                <span className="text-sm font-semibold text-gray-500">Xuất HĐ</span>
+                <span className="text-2xl font-black text-blue-700">{summary.xhd}</span>
+              </span>
+              <span className="flex items-baseline gap-1.5">
+                <span className="text-sm font-semibold text-gray-500">BHXH</span>
+                <span className="text-2xl font-black text-blue-700">{summary.bhxh}</span>
               </span>
             </div>
             <div className="px-4 py-2 rounded-xl bg-green-50 border border-green-200 shadow-sm flex items-center gap-3">

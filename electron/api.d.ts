@@ -15,6 +15,25 @@ export interface DatabaseConfig {
   filePath: string;
 }
 
+// Một database theo năm. Archive: maxYear (vd 2026 = "2026 trở về trước"); năm riêng: year.
+export interface YearDatabase {
+  key: string;
+  label: string;
+  filePath: string;
+  year?: number;
+  maxYear?: number;
+}
+
+export interface YearDatabaseInfo extends YearDatabase {
+  exists: boolean;
+}
+
+export interface YearRegistry {
+  databases: YearDatabaseInfo[];
+  lastKey: string | null;
+  nextYear: number;
+}
+
 export interface DatabaseTestResult {
   success: boolean;
   error?: string;
@@ -34,6 +53,11 @@ export interface IElectronAPI {
   ) => Promise<DatabaseTestResult>;
   selectDbFile: () => Promise<string | null>;
   restartApp: () => Promise<void>;
+
+  // Database theo năm
+  listYearDatabases: () => Promise<YearRegistry>;
+  selectYearDatabase: (key: string) => Promise<YearDatabase>;
+  createYearDatabase: (year: number) => Promise<YearDatabase>;
 }
 
 declare global {

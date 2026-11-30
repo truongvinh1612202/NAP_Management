@@ -19,6 +19,7 @@ import {
   AUTO_SIZE_STRATEGY_FILL,
 } from "../utils/gridConfig";
 import LoadingState from "@/components/LoadingState";
+import { useYearScope } from "@/utils/yearScope";
 
 // Employee with nested company assignments from the `employees` query
 type EmployeeWithAssignments = Employee & {
@@ -136,7 +137,8 @@ const DanhMucNhanVien = () => {
   const [searchText, setSearchText] = useState<string>("");
   const [showAddModal, setShowAddModal] = useState(false);
   const [exportMonth, setExportMonth] = useState<number | "all">(now.getMonth() + 1);
-  const [exportYear, setExportYear] = useState<number>(now.getFullYear());
+  const { defaultYear, yearOptions } = useYearScope();
+  const [exportYear, setExportYear] = useState<number>(defaultYear);
 
   const handleExportAll = () => {
     if (!companyList || !employeeList || employeeList.length === 0) {
@@ -279,7 +281,7 @@ const DanhMucNhanVien = () => {
                 className="px-3 py-2 text-sm font-bold text-gray-700 bg-transparent focus:outline-none cursor-pointer hover:text-blue-600"
                 aria-label="Kỳ xuất Excel — năm"
               >
-                {Array.from({ length: 10 }, (_, i) => now.getFullYear() - i).map((y) => (
+                {yearOptions.map((y) => (
                   <option key={y} value={y}>
                     Năm {y}
                   </option>

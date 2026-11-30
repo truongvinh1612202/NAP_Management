@@ -5,6 +5,7 @@ import { X, Search, Square, Building2, CalendarCheck2, Plus, CalendarPlus } from
 import DatePickerVN from "@/components/DatePickerVN";
 import { toast } from "@/components/Toast";
 import { formatCurrencyVND, dayKeyToNoonIso, normalizeVN } from "@/utils/helper";
+import { useYearScope } from "@/utils/yearScope";
 
 // Class tĩnh cho ô thống kê kết quả (Tailwind không sinh class từ chuỗi động)
 const STAT_STYLES: Record<string, { box: string; num: string; label: string }> = {
@@ -14,8 +15,6 @@ const STAT_STYLES: Record<string, { box: string; num: string; label: string }> =
 };
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
-const CURRENT_YEAR = new Date().getFullYear();
-const YEARS = Array.from({ length: 10 }, (_, i) => CURRENT_YEAR - i);
 
 // 1 dòng thu = 1 công ty ở 1 kỳ (tháng/năm). 1 phiếu gồm nhiều dòng → có thể nhiều kỳ.
 interface LineItem {
@@ -72,6 +71,7 @@ function parseISOToTimestamp(isoDate: string): string | null {
 // ─────────────────────────────────────────────────────────────────────────────
 
 const BulkPaymentModal = ({ onClose, onSuccess, targetBatch }: BulkPaymentModalProps) => {
+  const { defaultYear: CURRENT_YEAR, yearOptions: YEARS } = useYearScope();
   const queryClient = useQueryClient();
   const today = new Date();
   const isAddMode = targetBatch != null; // thêm vào phiếu có sẵn
@@ -128,7 +128,7 @@ const BulkPaymentModal = ({ onClose, onSuccess, targetBatch }: BulkPaymentModalP
     const q = normalizeVN(searchText.trim());
     if (!q) return companyList;
     return companyList.filter(
-      (c) => normalizeVN(c.companyName).includes(q) || normalizeVN(c.taxId).includes(q)
+      (c) => normalizeVN(c.companyName).includes(q) || normalizeVN(c.taxId ?? "").includes(q)
     );
   }, [companyList, searchText]);
 

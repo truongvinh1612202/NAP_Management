@@ -21,5 +21,13 @@ interface Window {
     ) => Promise<import("../electron/api").DatabaseTestResult>;
     selectDbFile: () => Promise<string | null>;
     restartApp: () => Promise<void>;
+    // Database theo năm
+    listYearDatabases: () => Promise<import("../electron/api").YearRegistry>;
+    selectYearDatabase: (
+      key: string,
+    ) => Promise<import("../electron/api").YearDatabase>;
+    createYearDatabase: (
+      year: number,
+    ) => Promise<import("../electron/api").YearDatabase>;
   };
 }

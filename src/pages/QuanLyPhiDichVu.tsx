@@ -13,6 +13,7 @@ import {
   CELL_RENDERERS,
 } from "../utils/gridConfig";
 import LoadingState from "@/components/LoadingState";
+import { useYearScope } from "@/utils/yearScope";
 
 // 1 dòng = 1 công ty, cho tháng/năm đang chọn
 interface FeeRow {
@@ -135,7 +136,8 @@ const QuanLyPhiDichVu = () => {
   const gridRef = useRef<AgGridReact<FeeRow>>(null);
   const [searchText, setSearchText] = useState<string>("");
   const [filterMonth, setFilterMonth] = useState<number | "all">(new Date().getMonth() + 1);
-  const [filterYear, setFilterYear] = useState<number>(new Date().getFullYear());
+  const { defaultYear, yearOptions } = useYearScope();
+  const [filterYear, setFilterYear] = useState<number>(defaultYear);
   const isYear = filterMonth === "all";
   // "all" = danh sách tổng (giống sheet Tổng); "byEmployee" = gom theo từng NV
   const [viewMode, setViewMode] = useState<ViewMode>("all");
@@ -170,7 +172,7 @@ const QuanLyPhiDichVu = () => {
         .join(", ");
       return {
         companyId: company.id,
-        taxId: company.taxId,
+        taxId: company.taxId ?? "",
         companyName: company.companyName,
         serviceFee: company.serviceFee,
         daThu: monthPaid,
@@ -497,7 +499,7 @@ const QuanLyPhiDichVu = () => {
                   onChange={(e) => setFilterYear(parseInt(e.target.value))}
                   className="pl-4 pr-6 py-2 text-sm font-black text-gray-700 bg-transparent focus:outline-none cursor-pointer hover:text-blue-600 transition-colors appearance-none"
                 >
-                  {Array.from({ length: 10 }, (_, i) => new Date().getFullYear() - i).map(
+                  {yearOptions.map(
                     (year) => (
                       <option key={year} value={year}>
                         Năm {year}

@@ -9,7 +9,9 @@ import {
   BarChart3,
   ClipboardList,
   ChevronRight,
+  CalendarDays,
 } from "lucide-react";
+import { useYearScope } from "../utils/yearScope";
 
 interface NavigationItem {
   id: string;
@@ -24,6 +26,8 @@ interface NavigationMenuProps {
 
 const NavigationMenu: React.FC<NavigationMenuProps> = ({ onItemClick }) => {
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const { scope, changeYear } = useYearScope();
+  const yearLabel = scope ? (scope.year != null ? `Năm ${scope.year}` : scope.label) : "";
   const [menuItems, setMenuItems] = useState<NavigationItem[]>([
     { id: "companies", label: "Công Ty", icon: <Users size={18} />, active: true },
     { id: "employees", label: "Nhân Viên", icon: <UserCheck size={18} />, active: false },
@@ -82,6 +86,30 @@ const NavigationMenu: React.FC<NavigationMenuProps> = ({ onItemClick }) => {
           {isCollapsed ? <Menu size={18} /> : <PanelLeftClose size={18} />}
         </button>
       </div>
+
+      {/* Năm (database) đang mở + đổi năm */}
+      {scope && (
+        <div className={`border-b border-gray-200 ${isCollapsed ? "p-2" : "px-3 py-2"}`}>
+          <button
+            onClick={changeYear}
+            className={`group flex items-center w-full rounded-lg bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 transition-colors ${
+              isCollapsed ? "justify-center py-2" : "px-2.5 py-1.5 gap-2"
+            }`}
+            aria-label="Đổi năm"
+            title={`Đang mở: ${yearLabel} — bấm để đổi năm`}
+          >
+            <CalendarDays size={16} className="shrink-0" />
+            {!isCollapsed && (
+              <>
+                <span className="text-sm font-black truncate">{yearLabel}</span>
+                <span className="ml-auto text-[10px] font-bold uppercase text-amber-600 group-hover:underline shrink-0">
+                  Đổi năm
+                </span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
 
       {/* Nhãn nhóm */}
       {!isCollapsed && (

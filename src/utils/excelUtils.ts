@@ -1,6 +1,16 @@
 import * as XLSX from "xlsx";
 import { Company, Employee, CompanyEmployee } from "../../generated/client";
 import { formatDateVN } from "./helper";
+import { ROLES, namesByRole, type EmployeeRole } from "./roles";
+
+// Tiêu đề cột vai trò trong file Excel (giống file tổng TongHop_NAP.xlsx).
+const EXPORT_ROLE_HEADERS: Record<EmployeeRole, string> = {
+  DICH_VU_KH: "DVKH",
+  NHAP_SO_LIEU: "NHẬP LIỆU",
+  LAP_SO: "LẬP SỔ",
+  XUAT_HOA_DON: "XUẤT HÓA ĐƠN",
+  BHXH: "BHXH",
+};
 
 // Định dạng số tiền chuẩn Việt: có dấu ngăn cách hàng nghìn (vd 4.000.000).
 // "#,##0" là mã định dạng số của Excel; dấu ngăn cách hiển thị theo Regional Settings
@@ -30,75 +40,6 @@ function applyMoneyFormat(
   }
 }
 
-export interface ExcelImportRow {
-  stt?: number | string;
-  mst: string; // Mã Số Thuế
-  tenCty: string; // Tên Công Ty
-  phiDv?: number; // Phí Dịch Vụ
-  dvkh?: string; // Nhân viên Dịch Vụ KH
-  nsl?: string; // Nhân viên Nhập Số Liệu
-  ls?: string; // Lập Sổ
-}
-
-/**
- * Parse Excel file and extract company data
- */
-export async function parseExcelFile(file: File): Promise<ExcelImportRow[]> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const data = new Uint8Array(e.target?.result as ArrayBuffer);
-        const workbook = XLSX.read(data, { type: "array" });
-        const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-
-        // Parse header row to find column indices
-        const rawRows = XLSX.utils.sheet_to_json<Record<string, any>>(worksheet);
-
-        // Header trong file có thể dư khoảng trắng (vd " Phí DV ") → chuẩn hoá key
-        // bằng cách trim để tra cứu chắc chắn, không bị phụ thuộc dấu cách.
-        const norm = (row: Record<string, any>): Record<string, any> => {
-          const out: Record<string, any> = {};
-          for (const k of Object.keys(row)) out[k.trim()] = row[k];
-          return out;
-        };
-        const pick = (row: Record<string, any>, keys: string[]): any => {
-          for (const k of keys) {
-            const v = row[k];
-            if (v !== undefined && v !== null && String(v).trim() !== "") return v;
-          }
-          return undefined;
-        };
-        // Phí DV có thể là số (2500000) hoặc chuỗi có ngăn cách ("2.500.000" / "2,500,000").
-        const parseMoney = (v: any): number => {
-          if (typeof v === "number") return v;
-          const s = String(v ?? "").replace(/[^\d]/g, ""); // giữ lại chữ số
-          return s ? parseInt(s, 10) : 0;
-        };
-
-        const importRows: ExcelImportRow[] = rawRows
-          .map(norm)
-          .filter((row) => pick(row, ["Mã số thuế", "MST"])) // bỏ dòng trống
-          .map((row) => ({
-            stt: pick(row, ["STT", "stt"]) ?? "",
-            mst: String(pick(row, ["Mã số thuế", "MST"]) ?? "").trim(),
-            tenCty: String(pick(row, ["Tên công ty", "Tên CTY", "Tên DN"]) ?? "").trim(),
-            phiDv: parseMoney(pick(row, ["Phí DV", "Phí dịch vụ", "Phi DV"])),
-            dvkh: String(pick(row, ["DVKH", "DV KH"]) ?? "").trim() || undefined,
-            nsl: String(pick(row, ["NSL", "Nhập số liệu"]) ?? "").trim() || undefined,
-            ls: String(pick(row, ["LS", "Lập sổ"]) ?? "").trim() || undefined,
-          }));
-
-        resolve(importRows);
-      } catch (error) {
-        reject(error);
-      }
-    };
-    reader.onerror = () => reject(new Error("Failed to read file"));
-    reader.readAsArrayBuffer(file);
-  });
-}
-
 /**
  * Export companies to Excel file
  */
@@ -107,84 +48,43 @@ export function exportToExcel(
     employeeAssignments: (CompanyEmployee & { employee: Employee })[];
   })[]
 ) {
+  // Cùng cấu trúc cột với "file data tổng" (TongHop_NAP.xlsx) → file xuất ra nhập lại được.
   const data = companies.map((company, index) => {
-    const dvckhEmployees = company.employeeAssignments
-      .filter((a) => a.role === "DICH_VU_KH")
-      .map((a) => a.employee.fullName)
-      .join(", ");
-
-    const nslEmployees = company.employeeAssignments
-      .filter((a) => a.role === "NHAP_SO_LIEU")
-      .map((a) => a.employee.fullName)
-      .join(", ");
-
-    const lsEmployees = company.employeeAssignments
-      .filter((a) => a.role === "LAP_SO")
-      .map((a) => a.employee.fullName)
-      .join(", ");
-
-    return {
+    const row: Record<string, string | number> = {
       STT: index + 1,
-      "Mã số thuế": company.taxId,
-      "Tên công ty": company.companyName,
-      "Phí DV": company.serviceFee || 0,
-      DVKH: dvckhEmployees,
-      NSL: nslEmployees,
-      LS: lsEmployees,
+      MST: company.taxId ?? "",
+      "Tên doanh nghiệp": company.companyName,
+      "PHÍ DỊCH VỤ": company.serviceFee ?? "",
     };
+    for (const role of ROLES) {
+      row[EXPORT_ROLE_HEADERS[role]] = namesByRole(company.employeeAssignments, role);
+    }
+    row["KHÁC"] = company.otherTasks ?? "";
+    row["Tên khác trong các file"] = company.aliases ?? "";
+    return row;
   });
 
-  // Create a new workbook
   const ws = XLSX.utils.json_to_sheet(data);
-
-  // Set column widths
   ws["!cols"] = [
-    { wch: 8 }, // STT
-    { wch: 15 }, // Mã số thuế
-    { wch: 30 }, // Tên công ty
-    { wch: 15 }, // Phí DV
-    { wch: 20 }, // DVKH
-    { wch: 20 }, // NSL
-    { wch: 20 }, // LS
+    { wch: 6 }, // STT
+    { wch: 16 }, // MST
+    { wch: 40 }, // Tên doanh nghiệp
+    { wch: 14 }, // Phí DV
+    ...ROLES.map(() => ({ wch: 14 })),
+    { wch: 28 }, // KHÁC
+    { wch: 30 }, // Tên khác
   ];
 
-  // Cột "Phí DV" (index 3) hiển thị số có dấu chấm ngăn cách; dữ liệu bắt đầu từ dòng 1
+  // Cột "PHÍ DỊCH VỤ" (index 3) hiển thị số có dấu chấm ngăn cách; dữ liệu bắt đầu từ dòng 1
   applyMoneyFormat(ws, [3], 1);
 
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "Companies");
+  XLSX.utils.book_append_sheet(wb, ws, "Danh sách công ty");
 
-  // Generate filename with current date
-  const now = new Date();
-  const dateString = now.toISOString().split("T")[0];
-  const filename = `Danh_sach_cong_ty_${dateString}.xlsx`;
-
-  XLSX.writeFile(wb, filename);
+  const dateString = new Date().toISOString().split("T")[0];
+  XLSX.writeFile(wb, `Danh_sach_cong_ty_${dateString}.xlsx`);
 }
 
-/**
- * Validate import data
- */
-export function validateImportData(rows: ExcelImportRow[]): {
-  valid: boolean;
-  errors: string[];
-} {
-  const errors: string[] = [];
-
-  rows.forEach((row, index) => {
-    if (!row.mst) {
-      errors.push(`Dòng ${index + 2}: Mã số thuế không được để trống`);
-    }
-    if (!row.tenCty) {
-      errors.push(`Dòng ${index + 2}: Tên công ty không được để trống`);
-    }
-  });
-
-  return {
-    valid: errors.length === 0,
-    errors,
-  };
-}
 
 /**
  * Export tiền thu data in PIVOT format (Summary by year)
@@ -528,12 +428,14 @@ export function exportNhanVienChiTiet(
         dvkh: set.has("DICH_VU_KH"),
         lapSo: set.has("LAP_SO"),
         nsl: set.has("NHAP_SO_LIEU"),
+        xhd: set.has("XUAT_HOA_DON"),
+        bhxh: set.has("BHXH"),
       };
     };
 
     const header = yearMode
-      ? ["STT", "MST", "Tên công ty", "Phí DV", "DVKH", "Lập Sổ", "Nhập Số Liệu", ...MONTH_HEADERS, "Tổng"]
-      : ["STT", "MST", "Tên công ty", "Phí DV", "Đã Thu", "Trạng thái", "DVKH", "Lập Sổ", "Nhập Số Liệu"];
+      ? ["STT", "MST", "Tên công ty", "Phí DV", "DVKH", "Lập Sổ", "Nhập Số Liệu", "Xuất HĐ", "BHXH", ...MONTH_HEADERS, "Tổng"]
+      : ["STT", "MST", "Tên công ty", "Phí DV", "Đã Thu", "Trạng thái", "DVKH", "Lập Sổ", "Nhập Số Liệu", "Xuất HĐ", "BHXH"];
     const aoa: any[][] = [
       [`NHÂN VIÊN: ${emp.fullName}`],
       [yearMode ? `Cả năm ${year}` : `Tháng ${String(month).padStart(2, "0")}/${year}`],
@@ -561,31 +463,31 @@ export function exportNhanVienChiTiet(
           } else cells.push("");
         }
         collectedSum += total;
-        aoa.push([i + 1, c.taxId, c.companyName, fee, tick(r.dvkh), tick(r.lapSo), tick(r.nsl), ...cells, total]);
+        aoa.push([i + 1, c.taxId, c.companyName, fee, tick(r.dvkh), tick(r.lapSo), tick(r.nsl), tick(r.xhd), tick(r.bhxh), ...cells, total]);
       } else {
         const pay = (c.payments ?? []).find((p: any) => p.month === month && p.year === year);
         const collected = pay ? pay.amount ?? 0 : 0;
         collectedSum += collected;
         aoa.push([
           i + 1, c.taxId, c.companyName, fee, collected,
-          pay ? "Đã thu" : "Chưa thu", tick(r.dvkh), tick(r.lapSo), tick(r.nsl),
+          pay ? "Đã thu" : "Chưa thu", tick(r.dvkh), tick(r.lapSo), tick(r.nsl), tick(r.xhd), tick(r.bhxh),
         ]);
       }
     });
 
     // Dòng TỔNG CỘNG
     if (yearMode) {
-      aoa.push(["", "", "TỔNG CỘNG", feeSum, "", "", "", ...monthSums, collectedSum]);
+      aoa.push(["", "", "TỔNG CỘNG", feeSum, "", "", "", "", "", ...monthSums, collectedSum]);
     } else {
-      aoa.push(["", "", "TỔNG CỘNG", feeSum, collectedSum, "", "", "", ""]);
+      aoa.push(["", "", "TỔNG CỘNG", feeSum, collectedSum, "", "", "", "", "", ""]);
     }
 
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     ws["!cols"] = yearMode
-      ? [{ wch: 6 }, { wch: 15 }, { wch: 36 }, { wch: 12 }, { wch: 8 }, { wch: 8 }, { wch: 12 }, ...Array(12).fill({ wch: 11 }), { wch: 14 }]
-      : [{ wch: 6 }, { wch: 15 }, { wch: 38 }, { wch: 14 }, { wch: 16 }, { wch: 12 }, { wch: 8 }, { wch: 8 }, { wch: 12 }];
-    // Cột số: Phí DV (3) + (cả năm: 12 tháng 7..18 + Tổng 19) / (tháng: Đã Thu 4). Dữ liệu từ dòng index 4.
-    if (yearMode) applyMoneyFormat(ws, [3, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19], 4);
+      ? [{ wch: 6 }, { wch: 15 }, { wch: 36 }, { wch: 12 }, { wch: 8 }, { wch: 8 }, { wch: 12 }, { wch: 9 }, { wch: 7 }, ...Array(12).fill({ wch: 11 }), { wch: 14 }]
+      : [{ wch: 6 }, { wch: 15 }, { wch: 38 }, { wch: 14 }, { wch: 16 }, { wch: 12 }, { wch: 8 }, { wch: 8 }, { wch: 12 }, { wch: 9 }, { wch: 7 }];
+    // Cột số: Phí DV (3) + (cả năm: 12 tháng 9..20 + Tổng 21) / (tháng: Đã Thu 4). Dữ liệu từ dòng index 4.
+    if (yearMode) applyMoneyFormat(ws, [3, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21], 4);
     else applyMoneyFormat(ws, [3, 4], 4);
 
     XLSX.utils.book_append_sheet(wb, ws, safeSheetName(emp.fullName));

@@ -1,5 +1,6 @@
 import { initTRPC } from "@trpc/server";
 import { prisma } from "./prisma";
+import { assertYearInScope } from "./yearScope";
 import * as z from "zod";
 // HACK: The `superjson` library is ESM-only (does not support CJS), while our codebase is CJS.
 // This is a workaround to still get to use the latest version of the library from our codebase.
@@ -11,7 +12,23 @@ const t = initTRPC.create({
   transformer: SuperJSON,
 });
 
-const employeeRoleSchema = z.enum(["LAP_SO", "NHAP_SO_LIEU", "DICH_VU_KH"]);
+const employeeRoleSchema = z.enum([
+  "LAP_SO",
+  "NHAP_SO_LIEU",
+  "DICH_VU_KH",
+  "XUAT_HOA_DON",
+  "BHXH",
+]);
+
+// Chuỗi tuỳ chọn: trim, rỗng → null (MST trống phải là NULL để không đụng unique).
+const optText = z
+  .string()
+  .nullable()
+  .optional()
+  .transform((v) => (v == null ? v : v.trim() === "" ? null : v.trim()));
+
+// So tên không phân biệt hoa/thường, khoảng trắng thừa, dạng Unicode (NFC/NFD).
+const nameKey = (s: string) => s.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
 
 export const appRouter = t.router({
   // ─── Company ─────────────────────────────────────────────────────────────────
@@ -60,9 +77,11 @@ export const appRouter = t.router({
   createCompany: t.procedure
     .input(
       z.object({
-        companyName: z.string(),
-        taxId: z.string(),
+        companyName: z.string().trim().min(1),
+        taxId: optText,
         serviceFee: z.number().nullable().optional(),
+        otherTasks: optText,
+        aliases: optText,
       })
     )
     .mutation(({ input }) => {
@@ -74,9 +93,11 @@ export const appRouter = t.router({
       z.object({
         id: z.number(),
         data: z.object({
-          companyName: z.string().optional(),
-          taxId: z.string().optional(),
+          companyName: z.string().trim().min(1).optional(),
+          taxId: optText,
           serviceFee: z.number().nullable().optional(),
+          otherTasks: optText,
+          aliases: optText,
         }),
       })
     )
@@ -91,6 +112,115 @@ export const appRouter = t.router({
     .input(z.object({ id: z.number() }))
     .mutation(({ input }) => {
       return prisma.company.delete({ where: { id: input.id } });
+    }),
+
+  // Nhập "file data tổng" (TongHop_NAP.xlsx): tạo/cập nhật công ty + nhân viên + phân công
+  // trong 1 transaction. Chạy lại nhiều lần được (khớp theo MST; không MST → theo tên):
+  // - serviceFee chỉ ghi khi file có số (file chưa điền phí → giữ phí đang có).
+  // - Phân công của công ty có trong file được đặt lại ĐÚNG theo file (file là nguồn chuẩn).
+  importCompanyMaster: t.procedure
+    .input(
+      z.object({
+        rows: z
+          .array(
+            z.object({
+              taxId: optText,
+              companyName: z.string().trim().min(1),
+              serviceFee: z.number().nonnegative().nullable(),
+              otherTasks: optText,
+              aliases: optText,
+              assignments: z.array(
+                z.object({ role: employeeRoleSchema, name: z.string().trim().min(1) }),
+              ),
+            }),
+          )
+          .min(1),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      return prisma.$transaction(
+        async (tx) => {
+          const result = {
+            created: 0,
+            updated: 0,
+            employeesCreated: [] as string[],
+            assignmentsAdded: 0,
+            assignmentsRemoved: 0,
+          };
+
+          // Nạp sẵn để không truy vấn lặp.
+          const companies = await tx.company.findMany({
+            select: { id: true, taxId: true, companyName: true },
+          });
+          const byTaxId = new Map(
+            companies.filter((c) => c.taxId).map((c) => [c.taxId!.trim(), c.id]),
+          );
+          const byNameNoTax = new Map(
+            companies.filter((c) => !c.taxId).map((c) => [nameKey(c.companyName), c.id]),
+          );
+          const employees = await tx.employee.findMany();
+          const empByName = new Map(employees.map((e) => [nameKey(e.fullName), e.id]));
+
+          const ensureEmployee = async (name: string) => {
+            const key = nameKey(name);
+            const found = empByName.get(key);
+            if (found) return found;
+            const e = await tx.employee.create({
+              data: { fullName: name.normalize("NFC").trim().replace(/\s+/g, " ") },
+            });
+            empByName.set(key, e.id);
+            result.employeesCreated.push(e.fullName);
+            return e.id;
+          };
+
+          for (const row of input.rows) {
+            const taxId = row.taxId ?? null;
+            let companyId = taxId
+              ? byTaxId.get(taxId)
+              : byNameNoTax.get(nameKey(row.companyName));
+
+            const data = {
+              companyName: row.companyName,
+              otherTasks: row.otherTasks ?? null,
+              aliases: row.aliases ?? null,
+              ...(row.serviceFee != null && { serviceFee: row.serviceFee }),
+            };
+            if (companyId) {
+              await tx.company.update({ where: { id: companyId }, data });
+              result.updated++;
+            } else {
+              const c = await tx.company.create({ data: { ...data, taxId } });
+              companyId = c.id;
+              if (taxId) byTaxId.set(taxId, c.id);
+              else byNameNoTax.set(nameKey(row.companyName), c.id);
+              result.created++;
+            }
+
+            // Phân công mong muốn theo file
+            const wanted = new Map<string, { employeeId: number; role: (typeof row.assignments)[number]["role"] }>();
+            for (const a of row.assignments) {
+              const employeeId = await ensureEmployee(a.name);
+              wanted.set(`${employeeId}|${a.role}`, { employeeId, role: a.role });
+            }
+            const current = await tx.companyEmployee.findMany({ where: { companyId } });
+            const toRemove = current.filter((c) => !wanted.has(`${c.employeeId}|${c.role}`));
+            if (toRemove.length) {
+              await tx.companyEmployee.deleteMany({
+                where: { id: { in: toRemove.map((c) => c.id) } },
+              });
+              result.assignmentsRemoved += toRemove.length;
+            }
+            const have = new Set(current.map((c) => `${c.employeeId}|${c.role}`));
+            for (const [key, w] of wanted) {
+              if (have.has(key)) continue;
+              await tx.companyEmployee.create({ data: { companyId, ...w } });
+              result.assignmentsAdded++;
+            }
+          }
+          return result;
+        },
+        { timeout: 120_000, maxWait: 10_000 },
+      );
     }),
 
   // ─── Employee ────────────────────────────────────────────────────────────────
@@ -220,6 +350,7 @@ export const appRouter = t.router({
       })
     )
     .mutation(({ input }) => {
+      assertYearInScope(input.month, input.year);
       return prisma.payment.create({
         data: {
           companyId: input.companyId,
@@ -247,6 +378,7 @@ export const appRouter = t.router({
     )
     .mutation(async ({ input }) => {
       const { month, year, note, amount, collectionDate } = input.data;
+      if (year !== undefined) assertYearInScope(month ?? 1, year);
 
       const updateData: any = {};
       if (month !== undefined) updateData.month = month;
@@ -321,6 +453,9 @@ export const appRouter = t.router({
         periods: [],
         batchId: null,
       };
+
+      // Chặn trước khi tạo phiếu: mọi kỳ phải thuộc DB năm đang mở.
+      for (const item of input.items) assertYearInScope(item.month, item.year);
 
       const collectionDate = input.collectionDate
         ? new Date(input.collectionDate)

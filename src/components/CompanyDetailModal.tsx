@@ -7,6 +7,8 @@ import MoneyInput from "@/components/MoneyInput";
 import DatePickerVN from "@/components/DatePickerVN";
 import { toast } from "@/components/Toast";
 import { confirmDialog } from "@/components/ConfirmDialog";
+import { useYearScope } from "@/utils/yearScope";
+import { ROLES, ROLE_LABELS, type EmployeeRole } from "@/utils/roles";
 
 // ISO/Date → khoá "yyyy-mm-dd" (dùng cho DatePickerVN). Ngày lưu ở 12:00 UTC nên
 // đọc theo giờ địa phương vẫn ra đúng ngày lịch trên mọi máy.
@@ -19,11 +21,6 @@ const isoToDateKey = (d: Date | string | null): string => {
   ).padStart(2, "0")}`;
 };
 
-const ROLE_LABELS: Record<string, string> = {
-  DICH_VU_KH: "NV Dịch Vụ KH",
-  LAP_SO: "NV Lập Sổ",
-  NHAP_SO_LIEU: "NV Nhập Số Liệu",
-};
 
 const MONTH_NAMES = [
   "Tháng 1",
@@ -175,7 +172,8 @@ const CompanyDetailModal = ({
   onClose,
   onDelete,
 }: CompanyDetailModalProps) => {
-  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const { defaultYear } = useYearScope();
+  const [selectedYear, setSelectedYear] = useState(defaultYear);
   const [loadingMonths, setLoadingMonths] = useState<Set<number>>(new Set());
   const modalRef = useRef<HTMLDivElement>(null);
 
@@ -363,17 +361,8 @@ const CompanyDetailModal = ({
     }
   }, [companyId, deleteCompany, onDelete, onClose]);
 
-  const employeesByRole = {
-    DICH_VU_KH: (company?.employeeAssignments ?? []).filter(
-      (a) => a.role === "DICH_VU_KH",
-    ),
-    LAP_SO: (company?.employeeAssignments ?? []).filter(
-      (a) => a.role === "LAP_SO",
-    ),
-    NHAP_SO_LIEU: (company?.employeeAssignments ?? []).filter(
-      (a) => a.role === "NHAP_SO_LIEU",
-    ),
-  };
+  const employeesByRole = (role: EmployeeRole) =>
+    (company?.employeeAssignments ?? []).filter((a) => a.role === role);
 
   const paidCount = paymentsForYear.length;
 
@@ -424,7 +413,11 @@ const CompanyDetailModal = ({
                 </div>
                 <div>
                   <p className="text-xs text-gray-500 mb-0.5">Mã Số Thuế</p>
-                  <p className="text-sm text-gray-900">{company.taxId}</p>
+                  <p className="text-sm text-gray-900">
+                    {company.taxId ?? (
+                      <span className="text-amber-600 italic">Chưa có MST</span>
+                    )}
+                  </p>
                 </div>
                 <div>
                   <p className="text-xs text-gray-500 mb-0.5">Phí Dịch Vụ</p>
@@ -432,6 +425,20 @@ const CompanyDetailModal = ({
                     {formatCurrencyVND(company.serviceFee ?? null)}
                   </p>
                 </div>
+                {company.otherTasks && (
+                  <div>
+                    <p className="text-xs text-gray-500 mb-0.5">Công Việc Khác</p>
+                    <p className="text-sm text-gray-900 whitespace-pre-line">
+                      {company.otherTasks}
+                    </p>
+                  </div>
+                )}
+                {company.aliases && (
+                  <div>
+                    <p className="text-xs text-gray-500 mb-0.5">Tên Khác</p>
+                    <p className="text-sm text-gray-700">{company.aliases}</p>
+                  </div>
+                )}
               </div>
 
               {/* Assigned Employees */}
@@ -440,14 +447,14 @@ const CompanyDetailModal = ({
                   Nhân Viên Phụ Trách
                 </p>
                 <div className="space-y-3">
-                  {(["DICH_VU_KH", "LAP_SO", "NHAP_SO_LIEU"] as const).map(
+                  {ROLES.map(
                     (role) => (
                       <div key={role}>
                         <p className="text-xs text-gray-500 mb-1">
                           {ROLE_LABELS[role]}
                         </p>
-                        {employeesByRole[role].length > 0 ? (
-                          employeesByRole[role].map((a) => (
+                        {employeesByRole(role).length > 0 ? (
+                          employeesByRole(role).map((a) => (
                             <p key={a.id} className="text-sm text-gray-900">
                               {a.employee.fullName}
                             </p>

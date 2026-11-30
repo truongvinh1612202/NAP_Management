@@ -32,8 +32,11 @@ if (isDev) {
 }
 
 // Database configuration
+// filePath = DB mặc định (DB "2026 trở về trước"); yearDatabases/lastKey: xem electron/yearScope.ts
 export interface DatabaseConfig {
   filePath: string;
+  yearDatabases?: import("./api").YearDatabase[];
+  lastKey?: string | null;
 }
 
 function getConfigFilePath(): string {
@@ -55,7 +58,9 @@ function loadDatabaseConfig(): DatabaseConfig | null {
   return null;
 }
 
-export function saveDatabaseConfig(config: DatabaseConfig): void {
+// GỘP vào config đang có (không ghi đè) → các lần lưu { filePath } không làm mất
+// danh sách DB theo năm.
+export function saveDatabaseConfig(config: Partial<DatabaseConfig>): void {
   try {
     const configPath = getConfigFilePath();
     const userDataPath = path.dirname(configPath);
@@ -65,7 +70,8 @@ export function saveDatabaseConfig(config: DatabaseConfig): void {
       fs.mkdirSync(userDataPath, { recursive: true });
     }
 
-    fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+    const merged = { ...(loadDatabaseConfig() ?? {}), ...config };
+    fs.writeFileSync(configPath, JSON.stringify(merged, null, 2));
     console.log("Database configuration saved successfully");
   } catch (error) {
     console.error("Failed to save database configuration:", error);
@@ -120,7 +126,7 @@ process.env.DATABASE_URL = dbUrl;
 export { loadDatabaseConfig };
 
 // This needs to be updated every time you create a migration!
-export const latestMigration = "20260707154026_add_payment_batch";
+export const latestMigration = "20261128053728_company_master_2027";
 export const platformToExecutables: any = {
   win32: {
     migrationEngine: "node_modules/@prisma/engines/schema-engine-windows.exe",

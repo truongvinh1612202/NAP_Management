@@ -29,6 +29,7 @@ import {
   CELL_RENDERERS,
 } from "../utils/gridConfig";
 import LoadingState from "@/components/LoadingState";
+import { ROLES, ROLE_LABELS, namesByRole, type EmployeeRole } from "@/utils/roles";
 
 // Company with nested employee assignments from the `companies` query
 type CompanyWithAssignments = Company & {
@@ -46,8 +47,6 @@ interface AddCompanyModalProps {
   onClose: () => void;
   onSuccess: () => void;
 }
-
-type EmployeeRole = "DICH_VU_KH" | "LAP_SO" | "NHAP_SO_LIEU";
 
 interface MultiSelectProps {
   options: { id: number; label: string }[];
@@ -130,14 +129,6 @@ const MultiSelect = ({
   );
 };
 
-const ROLE_LABELS: Record<EmployeeRole, string> = {
-  DICH_VU_KH: "NV Dịch Vụ KH",
-  LAP_SO: "NV Lập Sổ",
-  NHAP_SO_LIEU: "NV Nhập Số Liệu",
-};
-
-const ROLES: EmployeeRole[] = ["DICH_VU_KH", "LAP_SO", "NHAP_SO_LIEU"];
-
 const AddCompanyModal = ({ onClose, onSuccess }: AddCompanyModalProps) => {
   const createCompany = useMutation(trpc.createCompany.mutationOptions());
   const assignEmployee = useMutation(
@@ -149,14 +140,11 @@ const AddCompanyModal = ({ onClose, onSuccess }: AddCompanyModalProps) => {
     companyName: "",
     taxId: "",
     serviceFee: "",
+    otherTasks: "",
   });
   const [assignments, setAssignments] = useState<
     Record<EmployeeRole, number[]>
-  >({
-    DICH_VU_KH: [],
-    LAP_SO: [],
-    NHAP_SO_LIEU: [],
-  });
+  >(() => Object.fromEntries(ROLES.map((r) => [r, []])) as unknown as Record<EmployeeRole, number[]>);
   const [errorMsg, setErrorMsg] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -166,16 +154,13 @@ const AddCompanyModal = ({ onClose, onSuccess }: AddCompanyModalProps) => {
       setErrorMsg("Tên công ty không được để trống");
       return;
     }
-    if (!form.taxId.trim()) {
-      setErrorMsg("Mã số thuế không được để trống");
-      return;
-    }
     setIsSubmitting(true);
     try {
       const company = await createCompany.mutateAsync({
         companyName: form.companyName.trim(),
-        taxId: form.taxId.trim(),
+        taxId: form.taxId.trim() || null, // MST có thể bổ sung sau
         serviceFee: form.serviceFee ? parseFloat(form.serviceFee) : null,
+        otherTasks: form.otherTasks.trim() || null,
       });
 
       const allAssignments = ROLES.flatMap((role) =>
@@ -191,8 +176,12 @@ const AddCompanyModal = ({ onClose, onSuccess }: AddCompanyModalProps) => {
 
       onSuccess();
       onClose();
-    } catch {
-      setErrorMsg("Có lỗi xảy ra khi thêm công ty");
+    } catch (err) {
+      setErrorMsg(
+        String(err).includes("Unique constraint")
+          ? "Mã số thuế đã tồn tại"
+          : "Có lỗi xảy ra khi thêm công ty",
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -240,7 +229,7 @@ const AddCompanyModal = ({ onClose, onSuccess }: AddCompanyModalProps) => {
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
-              Mã Số Thuế <span className="text-red-500">*</span>
+              Mã Số Thuế
             </label>
             <input
               type="text"
@@ -249,7 +238,7 @@ const AddCompanyModal = ({ onClose, onSuccess }: AddCompanyModalProps) => {
                 setForm((f) => ({ ...f, taxId: e.target.value }))
               }
               className="border-solid w-full box-border px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white appearance-none focus:outline-none focus:ring-2 focus:ring-blue-500 placeholder:text-gray-400 text-gray-900"
-              placeholder="Nhập mã số thuế"
+              placeholder="Nhập mã số thuế (để trống nếu chưa có)"
             />
           </div>
           <div>
@@ -263,6 +252,20 @@ const AddCompanyModal = ({ onClose, onSuccess }: AddCompanyModalProps) => {
               }
               className="border-solid w-full box-border px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white appearance-none focus:outline-none focus:ring-2 focus:ring-blue-500 placeholder:text-gray-400 text-gray-900"
               placeholder="Nhập phí dịch vụ (tùy chọn)"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Công Việc Khác
+            </label>
+            <input
+              type="text"
+              defaultValue=""
+              onChange={(e) =>
+                setForm((f) => ({ ...f, otherTasks: e.target.value }))
+              }
+              className="border-solid w-full box-border px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white appearance-none focus:outline-none focus:ring-2 focus:ring-blue-500 placeholder:text-gray-400 text-gray-900"
+              placeholder="VD: Nộp KPS, Làm BCTC (tùy chọn)"
             />
           </div>
 
@@ -313,11 +316,7 @@ const AddCompanyModal = ({ onClose, onSuccess }: AddCompanyModalProps) => {
   );
 };
 
-const EMPLOYEE_ROLE_HEADERS = new Set([
-  "NV Dịch Vụ KH",
-  "NV Lập Sổ",
-  "NV Nhập Số Liệu",
-]);
+const EMPLOYEE_ROLE_HEADERS = new Set<string>(Object.values(ROLE_LABELS));
 
 const DanhMucKhachHang = () => {
   const updateCompany = useMutation(trpc.updateCompany.mutationOptions());
@@ -479,7 +478,8 @@ const DanhMucKhachHang = () => {
         sortable: true,
         filter: "agTextColumnFilter",
         editable: true,
-        cellRenderer: (params: CellRendererParams) => params.value || "-",
+        cellRenderer: (params: CellRendererParams) =>
+          params.value || <span className="text-amber-600 italic">Chưa có MST</span>,
       },
       {
         field: "serviceFee",
@@ -489,65 +489,46 @@ const DanhMucKhachHang = () => {
         editable: true,
         cellRenderer: CELL_RENDERERS.currency,
       },
-      {
-        headerName: "NV Dịch Vụ KH",
-        sortable: false,
-        filter: "agTextColumnFilter",
-        valueGetter: (params) => {
-          const names = params.data?.employeeAssignments
-            ?.filter((e) => e.role === "DICH_VU_KH")
-            .map((e) => e.employee.fullName);
-          return names?.length ? names.join(", ") : "-";
-        },
-        editable: true,
-        cellEditorPopup: true,
-        cellEditor: EmployeeMultiSelectEditor,
-        cellEditorParams: {
-          role: "DICH_VU_KH" as EmployeeRole,
-          onSelectionChange: (ids: number[]) => {
-            pendingEmployeeSelection.current = { role: "DICH_VU_KH", ids };
+      // Một cột cho mỗi vai trò (DVKH, Nhập liệu, Lập sổ, Xuất HĐ, BHXH)
+      ...ROLES.map(
+        (role): ColDef<CompanyWithAssignments> => ({
+          headerName: ROLE_LABELS[role],
+          sortable: false,
+          filter: "agTextColumnFilter",
+          valueGetter: (params) =>
+            namesByRole(params.data?.employeeAssignments, role) || "-",
+          editable: true,
+          cellEditorPopup: true,
+          cellEditor: EmployeeMultiSelectEditor,
+          cellEditorParams: {
+            role,
+            onSelectionChange: (ids: number[]) => {
+              pendingEmployeeSelection.current = { role, ids };
+            },
           },
-        },
+        }),
+      ),
+      {
+        field: "otherTasks",
+        headerName: "Công Việc Khác",
+        sortable: true,
+        filter: "agTextColumnFilter",
+        editable: true,
+        cellEditor: "agLargeTextCellEditor",
+        cellEditorPopup: true,
+        cellEditorParams: { maxLength: 500 },
+        tooltipField: "otherTasks",
+        minWidth: 160,
+        cellRenderer: (params: CellRendererParams) => params.value || "",
       },
       {
-        headerName: "NV Lập Sổ",
-        sortable: false,
+        field: "aliases",
+        headerName: "Tên Khác",
+        sortable: true,
         filter: "agTextColumnFilter",
-        valueGetter: (params) => {
-          const names = params.data?.employeeAssignments
-            ?.filter((e) => e.role === "LAP_SO")
-            .map((e) => e.employee.fullName);
-          return names?.length ? names.join(", ") : "-";
-        },
         editable: true,
-        cellEditorPopup: true,
-        cellEditor: EmployeeMultiSelectEditor,
-        cellEditorParams: {
-          role: "LAP_SO" as EmployeeRole,
-          onSelectionChange: (ids: number[]) => {
-            pendingEmployeeSelection.current = { role: "LAP_SO", ids };
-          },
-        },
-      },
-      {
-        headerName: "NV Nhập Số Liệu",
-        sortable: false,
-        filter: "agTextColumnFilter",
-        valueGetter: (params) => {
-          const names = params.data?.employeeAssignments
-            ?.filter((e) => e.role === "NHAP_SO_LIEU")
-            .map((e) => e.employee.fullName);
-          return names?.length ? names.join(", ") : "-";
-        },
-        editable: true,
-        cellEditorPopup: true,
-        cellEditor: EmployeeMultiSelectEditor,
-        cellEditorParams: {
-          role: "NHAP_SO_LIEU" as EmployeeRole,
-          onSelectionChange: (ids: number[]) => {
-            pendingEmployeeSelection.current = { role: "NHAP_SO_LIEU", ids };
-          },
-        },
+        hide: true, // vẫn tìm kiếm được (includeHiddenColumnsInQuickFilter)
+        tooltipField: "aliases",
       },
     ],
     [],
@@ -616,9 +597,9 @@ const DanhMucKhachHang = () => {
               <button
                 className="flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-gray-300 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm text-gray-700 transition-colors"
                 tabIndex={0}
-                aria-label="Nhập dữ liệu từ Excel"
                 onClick={() => setShowImportModal(true)}
-                title="Nhập dữ liệu từ Excel"
+                aria-label="Nhập danh mục công ty từ Excel"
+                title="Nhập danh mục công ty (file tổng: MST, tên, phí DV, nhân viên phụ trách...)"
               >
                 <Upload size={18} />
                 <span>Nhập</span>
@@ -687,6 +668,7 @@ const DanhMucKhachHang = () => {
           onCellValueChanged={handleCellValueChanged}
           onCellEditingStopped={handleCellEditingStopped}
           quickFilterText={searchText}
+          includeHiddenColumnsInQuickFilter
           {...DEFAULT_GRID_OPTIONS}
           pagination={false}
         />

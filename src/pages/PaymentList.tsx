@@ -14,6 +14,7 @@ import {
 import LoadingState from "@/components/LoadingState";
 import { toast } from "@/components/Toast";
 import { formatDateVN } from "@/utils/helper";
+import { useYearScope } from "@/utils/yearScope";
 
 type PaymentWithCompany = Payment & { company: Company };
 
@@ -23,10 +24,9 @@ interface CellRendererParams {
 }
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
-const CURRENT_YEAR = new Date().getFullYear();
-const YEARS = Array.from({ length: 10 }, (_, i) => CURRENT_YEAR - i);
 
 const PaymentList = () => {
+  const { defaultYear: CURRENT_YEAR, yearOptions: YEARS } = useYearScope();
   const queryClient = useQueryClient();
 
   // Filters

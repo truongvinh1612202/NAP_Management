@@ -68,6 +68,11 @@ if (process.platform === 'linux') {
       win.webContents.executeJavaScript('console.log("Execute JavaScript with e2e testing.")')
     })
 
+    // Màn hình CHỌN NĂM xuất hiện trước → mở DB test (đăng ký là "2026 trở về trước")
+    await page
+      .getByRole('button', { name: 'Mở dữ liệu 2026 trở về trước' })
+      .click({ timeout: 20_000 })
+
     // Chờ giao diện render xong + "làm ấm": trang Công Ty (mặc định) load hẳn và cửa
     // sổ maximize/AG Grid ổn định trước khi bắt đầu click điều hướng (tránh flake
     // cold-start ở lần điều hướng đầu tiên).
@@ -368,5 +373,80 @@ if (process.platform === 'linux') {
       await page.getByText(comp, { exact: false }).first().waitFor({ timeout: 15_000 })
       expect(await page.getByText(comp, { exact: false }).count()).toBeGreaterThan(0)
     }, 60_000)
+
+    // ── Database theo năm (để CUỐI vì đổi sang DB khác) ───────────────────────
+    test('Tạo dữ liệu năm 2027: DB mới trống, đổi năm về lại thấy dữ liệu cũ', async () => {
+      const nav = page.locator('nav')
+      await nav.getByRole('button', { name: 'Đổi năm' }).click()
+      await page.getByRole('button', { name: 'Tạo dữ liệu năm 2027' }).click({ timeout: 15_000 })
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Tạo', exact: true }).click()
+
+      // Vào app với DB 2027 (trống): nhãn năm trên menu + lưới nhân viên không có dữ liệu seed
+      await nav.getByText('Năm 2027', { exact: true }).waitFor({ timeout: 30_000 })
+      await goTo('Nhân Viên', READY.employees)
+      await page.waitForTimeout(800)
+      expect(await page.getByText('Nguyễn Văn An', { exact: false }).count()).toBe(0)
+      expect(fs.existsSync(path.join(root, 'test', 'nap-2027.db'))).toBe(true)
+
+      // Backend chặn ghi kỳ không thuộc năm đang mở (gọi thẳng tRPC qua IPC)
+      const resp = await page.evaluate(() =>
+        (window as any).appApi.trpc({
+          url: '/trpc/createPayment?batch=1',
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ 0: { json: { companyId: 1, month: 12, year: 2026 } } }),
+        }),
+      )
+      expect(JSON.stringify(resp.body)).toContain('không thuộc dữ liệu')
+
+      // Đổi về "2026 trở về trước" → dữ liệu seed hiện lại
+      await nav.getByRole('button', { name: 'Đổi năm' }).click()
+      await page.getByRole('button', { name: 'Mở dữ liệu 2026 trở về trước' }).click({ timeout: 15_000 })
+      await goTo('Nhân Viên', READY.employees)
+      await page.getByText('Nguyễn Văn An', { exact: false }).first().waitFor({ timeout: 15_000 })
+    }, 90_000)
+
+    // File tổng MẪU (dữ liệu giả, cùng cấu trúc TongHop_NAP.xlsx): header ở dòng 4,
+    // 5 vai trò, "X-Y hỗ trợ", "<Tên>_BHXH", "DN", 1 dòng không MST.
+    test('Nhập file tổng vào năm 2027: 5 vai trò + Công việc khác, nhập lại không trùng', async () => {
+      const nav = page.locator('nav')
+      const fixture = path.join(root, 'test', 'fixtures', 'tonghop-mau.xlsx')
+      await nav.getByRole('button', { name: 'Đổi năm' }).click()
+      await page.getByRole('button', { name: 'Mở dữ liệu Năm 2027' }).click({ timeout: 15_000 })
+      await nav.getByText('Năm 2027', { exact: true }).waitFor({ timeout: 30_000 })
+      await goTo('Công Ty', READY.companies)
+
+      const importOnce = async () => {
+        await page.getByRole('button', { name: 'Nhập danh mục công ty từ Excel' }).click()
+        const dlg = page.getByRole('dialog', { name: 'Nhập danh mục công ty từ Excel' })
+        await dlg.getByLabel('File Excel danh mục công ty').setInputFiles(fixture)
+        await dlg.getByText('4 công ty', { exact: true }).waitFor({ timeout: 15_000 })
+        return dlg
+      }
+
+      // Lần 1: 4 công ty mới, 5 nhân viên mới (có "Mẫu Mai" từ "…-Mẫu Mai hỗ trợ")
+      let dlg = await importOnce()
+      await dlg.getByText('4 mới', { exact: true }).waitFor()
+      expect(await dlg.getByText('Nhân viên mới (5)', { exact: false }).count()).toBe(1)
+      expect(await dlg.getByText('chưa có MST', { exact: false }).count()).toBeGreaterThan(0)
+      await dlg.getByRole('button', { name: 'Nhập 4 công ty' }).click()
+      await dlg.waitFor({ state: 'detached', timeout: 20_000 })
+
+      await page.getByText('CÔNG TY MẪU AN BÌNH').first().waitFor({ timeout: 15_000 })
+      for (const h of ['NV Xuất Hóa Đơn', 'NV BHXH', 'Công Việc Khác']) {
+        expect(await page.getByText(h, { exact: true }).count()).toBeGreaterThan(0)
+      }
+      expect(await page.getByText('Chưa có MST').count()).toBeGreaterThan(0)
+
+      // Lần 2: cùng file → 0 mới, 4 cập nhật (không tạo trùng)
+      dlg = await importOnce()
+      await dlg.getByText('0 mới', { exact: true }).waitFor()
+      await dlg.getByText('4 cập nhật', { exact: true }).waitFor()
+      await dlg.getByRole('button', { name: 'Hủy' }).click()
+
+      // Về lại DB cũ để không ảnh hưởng gì sau này
+      await nav.getByRole('button', { name: 'Đổi năm' }).click()
+      await page.getByRole('button', { name: 'Mở dữ liệu 2026 trở về trước' }).click({ timeout: 15_000 })
+    }, 90_000)
   })
 }
